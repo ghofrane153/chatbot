@@ -11,6 +11,6 @@ RUN mkdir -p logs cache
 
 ENV DISABLE_SEMANTIC_CACHE=true
 
-EXPOSE 8080
+EXPOSE 7860
 
-CMD uvicorn api.server:app --host 0.0.0.0 --port $PORT
+CMD ["uvicorn", "api.server:app", "--host", "0.0.0.0", "--port", "7860"]
