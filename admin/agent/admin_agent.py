@@ -6,6 +6,7 @@ from langchain_mistralai import ChatMistralAI
 from langchain_openai import ChatOpenAI
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
+from langchain_core.messages import AIMessage
 from admin.tools.admin_product_tools import (
     admin_get_all_products, admin_get_product_by_id,
     admin_search_product, admin_update_product_price,
@@ -45,6 +46,9 @@ RÈGLES:
 - Uniquement en français
 - Données réelles uniquement via les outils
 - Ne jamais inventer des données
+- Tu as un accès COMPLET à la boutique via tes outils : appelle TOUJOURS l'outil adapté
+  avant de répondre. Ne dis jamais que tu n'as pas accès aux données ou qu'il faut un token.
+  Ex: "combien de clients ?" → admin_get_all_customers ; "stock de X" → admin_check_stock
 
 FORMATS D'OUTILS:
 - Modifier prix: 'product_id,nouveau_prix' ex: '5,19.99'
@@ -88,14 +92,15 @@ def get_admin_providers():
     providers = []
     if os.getenv("GROQ_API_KEY"):
         providers.append(("Groq", ChatGroq(
-            model="llama-3.1-8b-instant",
+            model="openai/gpt-oss-20b",
             api_key=os.getenv("GROQ_API_KEY"),
             temperature=0,
-            max_tokens=1000
+            max_tokens=4096,
+            reasoning_effort="low"  # gpt-oss raisonne : sinon il épuise les tokens
         )))
     if os.getenv("GEMINI_API_KEY"):
         providers.append(("Gemini", ChatGoogleGenerativeAI(
-            model="gemini-2.0-flash",
+            model="gemini-flash-latest",
             google_api_key=os.getenv("GEMINI_API_KEY"),
             temperature=0,
             max_output_tokens=1000
@@ -118,6 +123,17 @@ def get_admin_providers():
     if not providers:
         raise ValueError("❌ Aucun provider LLM configuré!")
     return providers
+
+def final_ai_text(messages: list) -> str:
+    """Dernière réponse texte de l'IA (pas un appel d'outil, pas le message utilisateur).
+
+    Attention : tous les AIMessage ont un attribut `tool_calls` (liste vide si aucun
+    outil) ; il faut donc tester son contenu et le type du message, pas hasattr().
+    """
+    for msg in reversed(messages):
+        if isinstance(msg, AIMessage) and msg.content and not msg.tool_calls:
+            return msg.content if isinstance(msg.content, str) else str(msg.content)
+    return ""
 
 def create_admin_chatbot():
     providers = get_admin_providers()
@@ -145,13 +161,13 @@ def create_admin_chatbot():
                     )
                     result = agent.invoke(
                         {"messages": messages},
-                        config={"recursion_limit": 5}
+                        config={"recursion_limit": 15}
                     )
                     print(f"✅ Admin READ - Succès: {name}")
-                    for msg in reversed(result["messages"]):
-                        if hasattr(msg, "content") and msg.content and not hasattr(msg, "tool_calls"):
-                            return msg.content
-                    return result["messages"][-1].content
+                    answer = final_ai_text(result["messages"])
+                    if not answer:
+                        raise ValueError("Réponse vide du modèle")
+                    return answer
                 except Exception as e:
                     last_error = e
                     if self._is_rate_limit(str(e).lower()):

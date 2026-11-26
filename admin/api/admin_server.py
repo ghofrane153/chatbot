@@ -2,16 +2,17 @@ import os
 import sys
 import json
 import uuid
+import threading
 from datetime import datetime
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from fastapi import FastAPI, HTTPException, Depends
+from api.auth import verify_admin_token as verify_token
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from admin.agent.admin_agent import (
-    create_admin_chatbot, WRITE_TOOL_NAMES, write_checkpointer
+    create_admin_chatbot, WRITE_TOOL_NAMES, write_checkpointer, final_ai_text
 )
 from admin.tools.admin_report_tools import (
     admin_global_report, admin_revenue_report,
@@ -27,19 +28,11 @@ app = FastAPI(title="Suffelkopie Admin Chatbot API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5174", "http://localhost:5173"],
+    allow_origins=["http://localhost:5174", "http://127.0.0.1:5174"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-ADMIN_TOKEN = os.getenv("ADMIN_SECRET_TOKEN", "admin_suffelkopie_2024")
-security = HTTPBearer()
-
-def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    if credentials.credentials != ADMIN_TOKEN:
-        raise HTTPException(status_code=401, detail="❌ Token invalide")
-    return credentials.credentials
 
 admin_bot = create_admin_chatbot()
 ADMIN_LOG_FILE = "logs/admin_logs.json"
@@ -77,14 +70,18 @@ def check_direct_command(message: str):
 # ---------------------------------------------------------
 # LOGGING
 # ---------------------------------------------------------
+_admin_log_lock = threading.Lock()
+
 def save_admin_log(entry: dict):
-    logs = []
-    if os.path.exists(ADMIN_LOG_FILE):
-        with open(ADMIN_LOG_FILE, "r", encoding="utf-8") as f:
-            logs = json.load(f)
-    logs.append(entry)
-    with open(ADMIN_LOG_FILE, "w", encoding="utf-8") as f:
-        json.dump(logs, f, ensure_ascii=False, indent=2)
+    with _admin_log_lock:
+        logs = []
+        if os.path.exists(ADMIN_LOG_FILE):
+            with open(ADMIN_LOG_FILE, "r", encoding="utf-8") as f:
+                logs = json.load(f)
+        logs.append(entry)
+        os.makedirs(os.path.dirname(ADMIN_LOG_FILE), exist_ok=True)
+        with open(ADMIN_LOG_FILE, "w", encoding="utf-8") as f:
+            json.dump(logs, f, ensure_ascii=False, indent=2)
 
 # ---------------------------------------------------------
 # DÉTECTION INTENTION ÉCRITURE
@@ -140,7 +137,7 @@ def root():
     return {"status": "Suffelkopie Admin Chatbot API running on port 8002"}
 
 @app.post("/admin/chat", response_model=AdminMessageResponse)
-async def admin_chat(
+def admin_chat(
     request: AdminMessageRequest,
     token: str = Depends(verify_token)
 ):
@@ -156,12 +153,7 @@ async def admin_chat(
 
             if any(w in answer_lower for w in ["oui", "yes", "confirme", "ok", "valide"]):
                 result = admin_bot.invoke_write_resume(config=config)
-                answer = next(
-                    (m.content for m in reversed(result["messages"])
-                     if hasattr(m, "content") and m.content
-                     and not hasattr(m, "tool_calls")),
-                    "✅ Action exécutée avec succès."
-                )
+                answer = final_ai_text(result["messages"]) or "✅ Action exécutée avec succès."
                 tool_name = hitl_state[session_id].get("tool_name", "")
                 hitl_state[session_id] = {"pending": False}
                 save_admin_log({
@@ -265,18 +257,18 @@ async def admin_chat(
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/admin/logs")
-async def get_admin_logs(token: str = Depends(verify_token)):
+def get_admin_logs(token: str = Depends(verify_token)):
     if os.path.exists(ADMIN_LOG_FILE):
         with open(ADMIN_LOG_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
     return []
 
 @app.get("/admin/hitl-state/{session_id}")
-async def get_hitl_state(session_id: str, token: str = Depends(verify_token)):
+def get_hitl_state(session_id: str, token: str = Depends(verify_token)):
     return hitl_state.get(session_id, {"pending": False})
 
 @app.delete("/admin/session/{session_id}")
-async def clear_admin_session(session_id: str, token: str = Depends(verify_token)):
+def clear_admin_session(session_id: str, token: str = Depends(verify_token)):
     if session_id in hitl_state:
         del hitl_state[session_id]
     return {"status": "Session supprimée"}

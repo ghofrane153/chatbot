@@ -2,6 +2,7 @@ import requests
 import os
 from langchain_core.tools import tool
 from dotenv import load_dotenv
+from admin.tools._api import json_dict, single
 
 load_dotenv()
 
@@ -12,9 +13,9 @@ def call_api(endpoint, method="GET", params={}, data=None):
     base_params = {"ws_key": WS_KEY, "output_format": "JSON"}
     url = f"{BASE_URL}/api/{endpoint}"
     if method == "GET":
-        response = requests.get(url, params={**base_params, **params})
+        response = requests.get(url, params={**base_params, **params}, timeout=20)
     elif method == "PUT":
-        response = requests.put(url, params=base_params, json=data)
+        response = requests.put(url, params=base_params, json=data, timeout=20)
     return response
 
 def extract_text(field):
@@ -28,7 +29,7 @@ def extract_text(field):
 def admin_check_stock(product_name: str) -> str:
     """Vérifie le stock d'un produit par son nom."""
     products_resp = call_api("products", params={"display": "[id,name,reference]"})
-    products = products_resp.json().get("products", [])
+    products = json_dict(products_resp).get("products", [])
     matched = None
     for p in products:
         name = extract_text(p.get("name", ""))
@@ -43,7 +44,7 @@ def admin_check_stock(product_name: str) -> str:
         "display": "[id,id_product,quantity]",
         "filter[id_product]": product_id
     })
-    stocks = stock_resp.json().get("stock_availables", [])
+    stocks = json_dict(stock_resp).get("stock_availables", [])
     if not stocks:
         return f"❌ Stock introuvable pour {name}."
     quantity = int(stocks[0]["quantity"])
@@ -58,9 +59,9 @@ def admin_check_stock(product_name: str) -> str:
 def admin_get_all_stocks(dummy: str = "") -> str:
     """Liste le stock de tous les produits."""
     products_resp = call_api("products", params={"display": "[id,name,reference]"})
-    products = products_resp.json().get("products", [])
+    products = json_dict(products_resp).get("products", [])
     stock_resp = call_api("stock_availables", params={"display": "[id_product,quantity]"})
-    stocks = stock_resp.json().get("stock_availables", [])
+    stocks = json_dict(stock_resp).get("stock_availables", [])
     stock_dict = {str(s["id_product"]): int(s["quantity"]) for s in stocks}
     result = []
     for p in products:
@@ -88,7 +89,7 @@ def admin_update_stock(stock_info: str) -> str:
             "display": "[id,id_product,quantity]",
             "filter[id_product]": product_id
         })
-        stocks = stock_resp.json().get("stock_availables", [])
+        stocks = json_dict(stock_resp).get("stock_availables", [])
         if not stocks:
             return f"❌ Stock introuvable pour le produit ID {product_id}."
         stock_id = stocks[0]["id"]
@@ -123,9 +124,9 @@ def admin_get_low_stock_products(threshold: str = "5") -> str:
     try:
         threshold_val = int(threshold)
         products_resp = call_api("products", params={"display": "[id,name,reference]"})
-        products = products_resp.json().get("products", [])
+        products = json_dict(products_resp).get("products", [])
         stock_resp = call_api("stock_availables", params={"display": "[id_product,quantity]"})
-        stocks = stock_resp.json().get("stock_availables", [])
+        stocks = json_dict(stock_resp).get("stock_availables", [])
         stock_dict = {str(s["id_product"]): int(s["quantity"]) for s in stocks}
         low_stock = []
         for p in products:
@@ -155,7 +156,7 @@ def admin_add_stock(stock_info: str) -> str:
             "display": "[id,id_product,quantity]",
             "filter[id_product]": product_id
         })
-        stocks = stock_resp.json().get("stock_availables", [])
+        stocks = json_dict(stock_resp).get("stock_availables", [])
         if not stocks:
             return f"❌ Stock introuvable pour le produit ID {product_id}."
         stock_id = stocks[0]["id"]

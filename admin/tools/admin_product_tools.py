@@ -2,6 +2,7 @@ import requests
 import os
 from langchain_core.tools import tool
 from dotenv import load_dotenv
+from admin.tools._api import json_dict, single
 
 load_dotenv()
 
@@ -12,13 +13,13 @@ def call_api(endpoint, method="GET", params={}, data=None):
     base_params = {"ws_key": WS_KEY, "output_format": "JSON"}
     url = f"{BASE_URL}/api/{endpoint}"
     if method == "GET":
-        response = requests.get(url, params={**base_params, **params})
+        response = requests.get(url, params={**base_params, **params}, timeout=20)
     elif method == "POST":
-        response = requests.post(url, params=base_params, json=data)
+        response = requests.post(url, params=base_params, json=data, timeout=20)
     elif method == "PUT":
-        response = requests.put(url, params=base_params, json=data)
+        response = requests.put(url, params=base_params, json=data, timeout=20)
     elif method == "DELETE":
-        response = requests.delete(url, params=base_params)
+        response = requests.delete(url, params=base_params, timeout=20)
     return response
 
 def extract_text(field):
@@ -35,7 +36,7 @@ def admin_get_all_products(dummy: str = "") -> str:
         "display": "[id,name,price,reference]",
         "limit": "20"  # ← ajoute cette limite
     })
-    products = response.json().get("products", [])
+    products = json_dict(response).get("products", [])
     if not products:
         return "Aucun produit trouvé."
     result = []
@@ -52,7 +53,7 @@ def admin_get_product_by_id(product_id: str) -> str:
     response = call_api(f"products/{product_id}", params={"display": "full"})
     if response.status_code != 200:
         return f"❌ Produit ID {product_id} non trouvé."
-    p = response.json().get("product", {})
+    p = single(response, "product", "products")
     name = extract_text(p.get("name", ""))
     price = f"{float(p.get('price', 0)):.2f}"
     ref = p.get("reference", "")
@@ -67,7 +68,7 @@ def admin_get_product_by_id(product_id: str) -> str:
 def admin_search_product(query: str) -> str:
     """Recherche un produit par nom ou référence."""
     response = call_api("products", params={"display": "[id,name,price,reference]"})
-    products = response.json().get("products", [])
+    products = json_dict(response).get("products", [])
     results = []
     for p in products:
         name = extract_text(p.get("name", ""))

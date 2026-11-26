@@ -13,93 +13,75 @@ def call_api(endpoint, params={}):
         "ws_key": WS_KEY,
         "output_format": "JSON"
     }
-    response = requests.get(f"{BASE_URL}/api/{endpoint}", params={**base_params, **params})
+    response = requests.get(f"{BASE_URL}/api/{endpoint}", params={**base_params, **params}, timeout=15)
     return response.json()
+
+from tools.product_tools import normalize_product
+
+
+def _stock_by_product():
+    """Dictionnaire {id_produit (str): quantité}."""
+    stock_data = call_api("stock_availables", {"display": "[id_product,quantity]"})
+    return {
+        str(s["id_product"]): int(s["quantity"])
+        for s in stock_data.get("stock_availables", [])
+    }
+
+
+def _all_products():
+    data = call_api("products", {"display": "[id,name,price,reference]"})
+    return [normalize_product(p) for p in data.get("products", [])]
+
 
 @tool
 def check_product_stock(product_name: str) -> str:
-    """Vérifie si un produit est disponible en stock."""
-    # 1. Chercher le produit par nom
-    data = call_api("products", {"display": "[id,name,reference]"})
-    products = data.get("products", [])
-    results = [
-        p for p in products
-        if product_name.lower() in p["name"].lower()
+    """Vérifie si un produit précis est disponible en stock (nom ou référence, ex: 'SUF-0031')."""
+    query = product_name.strip().lower()
+    products = _all_products()
+    # Référence exacte d'abord, puis recherche dans le nom
+    results = [p for p in products if str(p["reference"]).lower() == query] or [
+        p for p in products if query in p["name"].lower()
     ]
     if not results:
         return "Produit non trouvé."
 
     product = results[0]
-    product_id = product["id"]
-
-    # 2. Vérifier le stock
     stock_data = call_api("stock_availables", {
         "display": "[id,id_product,quantity]",
-        "filter[id_product]": product_id
+        "filter[id_product]": product["id"],
     })
     stocks = stock_data.get("stock_availables", [])
-
     if not stocks:
         return f"Impossible de vérifier le stock pour {product['name']}."
 
     quantity = int(stocks[0]["quantity"])
-
+    label = f"{product['name']} (Réf: {product['reference']})"
     if quantity > 0:
-        return (f"✅ {product['name']} est disponible en stock. "
-                f"Quantité: {quantity} unité(s).")
-    else:
-        return f"❌ {product['name']} est actuellement en rupture de stock."
+        return f"✅ {label} est disponible en stock."
+    return f"❌ {label} est actuellement en rupture de stock."
+
 
 @tool
 def get_all_available_products(dummy: str = "") -> str:
     """Retourne tous les produits disponibles en stock."""
-    # 1. Récupérer tous les produits
-    products_data = call_api("products", {"display": "[id,name,price,reference]"})
-    products = products_data.get("products", [])
-
-    # 2. Récupérer tous les stocks
-    stock_data = call_api("stock_availables", {
-        "display": "[id_product,quantity]"
-    })
-    stocks = stock_data.get("stock_availables", [])
-
-    # 3. Créer un dictionnaire stock par produit
-    stock_dict = {s["id_product"]: int(s["quantity"]) for s in stocks}
-
-    # 4. Filtrer les produits disponibles
-    available = [
-        p for p in products
-        if stock_dict.get(str(p["id"]), 0) > 0
-    ]
-
+    stock = _stock_by_product()
+    available = [p for p in _all_products() if stock.get(str(p["id"]), 0) > 0]
     if not available:
         return "Aucun produit disponible en stock actuellement."
-
-    return "\n".join([
-        f"- {p['name']} | Réf: {p['reference']} | Prix: {p['price']} € | Stock: {stock_dict.get(str(p['id']), 0)} unité(s)"
+    return "\n".join(
+        f"- {p['name']} | Réf: {p['reference']} | Prix: {p['price']} € | ✅ En stock"
         for p in available
-    ])
+    )
+
 
 @tool
 def get_out_of_stock_products(dummy: str = "") -> str:
     """Retourne tous les produits en rupture de stock."""
-    products_data = call_api("products", {"display": "[id,name,price,reference]"})
-    products = products_data.get("products", [])
-
-    stock_data = call_api("stock_availables", {"display": "[id_product,quantity]"})
-    stocks = stock_data.get("stock_availables", [])
-
-    stock_dict = {s["id_product"]: int(s["quantity"]) for s in stocks}
-
-    out_of_stock = [
-        p for p in products
-        if stock_dict.get(str(p["id"]), 0) <= 0
-    ]
-
+    stock = _stock_by_product()
+    out_of_stock = [p for p in _all_products() if stock.get(str(p["id"]), 0) <= 0]
     if not out_of_stock:
         return "Tous les produits sont disponibles en stock !"
-
-    return "\n".join([
+    return "\n".join(
         f"- {p['name']} | Réf: {p['reference']} | ❌ Rupture de stock"
         for p in out_of_stock
-    ])
+    )

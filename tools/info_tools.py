@@ -21,7 +21,7 @@ def call_api(endpoint, params={}):
         "ws_key": WS_KEY,
         "output_format": "JSON"
     }
-    response = requests.get(f"{BASE_URL}/api/{endpoint}", params={**base_params, **params})
+    response = requests.get(f"{BASE_URL}/api/{endpoint}", params={**base_params, **params}, timeout=15)
     return response.json()
 
 def extract_text(field, lang_id=None):

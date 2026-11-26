@@ -1,16 +1,122 @@
 import { useState, useEffect, useRef } from "react";
 import axios from "axios";
 
-const API_URL = "http://localhost:8002";
-const ADMIN_TOKEN = "admin_suffelkopie_2024";
+const API_URL = import.meta.env.VITE_ADMIN_API_URL || "http://localhost:8002";
 const SESSION_ID = "admin_session_" + Math.random().toString(36).substr(2, 9);
+const TOKEN_KEY = "admin_token";
 
-const axiosAdmin = axios.create({
-  baseURL: API_URL,
-  headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-});
+// Le token n'est jamais dans le code : l'admin le saisit, il est gardé
+// uniquement le temps de l'onglet (sessionStorage).
+function LoginScreen({ onLogin }) {
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!token.trim()) return;
+    setChecking(true);
+    setError("");
+    try {
+      await axios.get(`${API_URL}/admin/hitl-state/login_check`, {
+        headers: { Authorization: `Bearer ${token.trim()}` },
+      });
+      sessionStorage.setItem(TOKEN_KEY, token.trim());
+      onLogin(token.trim());
+    } catch (err) {
+      setError(
+        err.response?.status === 401 || err.response?.status === 403
+          ? "Token invalide."
+          : "Serveur admin injoignable.",
+      );
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        height: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: "#f1f5f9",
+        fontFamily: "'Segoe UI', sans-serif",
+      }}
+    >
+      <form
+        onSubmit={submit}
+        style={{
+          background: "#fff",
+          padding: "32px",
+          borderRadius: "16px",
+          boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
+          width: "340px",
+          display: "flex",
+          flexDirection: "column",
+          gap: "14px",
+        }}
+      >
+        <div style={{ fontWeight: "700", fontSize: "18px", color: "#1e293b" }}>
+          ⚙️ Suffelkopie — Admin
+        </div>
+        <input
+          type="password"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          placeholder="Token administrateur"
+          autoFocus
+          style={{
+            border: "1px solid #e2e8f0",
+            borderRadius: "10px",
+            padding: "10px 14px",
+            fontSize: "14px",
+            outline: "none",
+          }}
+        />
+        {error && (
+          <div style={{ color: "#dc2626", fontSize: "13px" }}>{error}</div>
+        )}
+        <button
+          type="submit"
+          disabled={checking || !token.trim()}
+          style={{
+            background: "linear-gradient(135deg, #2563eb, #1d4ed8)",
+            color: "#fff",
+            border: "none",
+            borderRadius: "10px",
+            padding: "10px",
+            fontWeight: "600",
+            cursor: checking ? "not-allowed" : "pointer",
+          }}
+        >
+          {checking ? "Vérification..." : "Se connecter"}
+        </button>
+      </form>
+    </div>
+  );
+}
 
 export default function AdminChat() {
+  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
+  if (!token) return <LoginScreen onLogin={setToken} />;
+  return (
+    <AdminChatPanel
+      token={token}
+      onLogout={() => {
+        sessionStorage.removeItem(TOKEN_KEY);
+        setToken(null);
+      }}
+    />
+  );
+}
+
+function AdminChatPanel({ token, onLogout }) {
+  const axiosAdmin = axios.create({
+    baseURL: API_URL,
+    headers: { Authorization: `Bearer ${token}` },
+  });
   const [messages, setMessages] = useState([
     {
       id: "welcome",
@@ -79,6 +185,10 @@ export default function AdminChat() {
         setPendingAction(null);
       }
     } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        onLogout();
+        return;
+      }
       setMessages((prev) =>
         prev.map((m) =>
           m.id === tempId
@@ -165,7 +275,28 @@ export default function AdminChat() {
             Assistant administrateur intelligent
           </div>
         </div>
-        <div style={{ marginLeft: "auto" }}>
+        <div
+          style={{
+            marginLeft: "auto",
+            display: "flex",
+            gap: "10px",
+            alignItems: "center",
+          }}
+        >
+          <button
+            onClick={onLogout}
+            style={{
+              background: "rgba(255,255,255,0.15)",
+              color: "#fff",
+              border: "1px solid rgba(255,255,255,0.3)",
+              borderRadius: "20px",
+              padding: "4px 12px",
+              fontSize: "12px",
+              cursor: "pointer",
+            }}
+          >
+            Déconnexion
+          </button>
           <span
             style={{
               background: "#22c55e",

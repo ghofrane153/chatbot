@@ -2,6 +2,12 @@ import requests
 import os
 from langchain_core.tools import tool
 from dotenv import load_dotenv
+from admin.tools._api import json_dict, single
+from admin.tools.admin_order_tools import state_name
+
+# Commandes qui ne rapportent rien : annulée, remboursée, erreur de paiement
+NON_REVENUE_STATES = {"6", "7", "8"}
+SHIPPED_STATES = {"4", "5"}  # expédiée ou livrée
 from datetime import datetime, timedelta
 
 load_dotenv()
@@ -11,8 +17,8 @@ WS_KEY = os.getenv("PRESTASHOP_WS_KEY")
 
 def call_api(endpoint, params={}):
     base_params = {"ws_key": WS_KEY, "output_format": "JSON"}
-    response = requests.get(f"{BASE_URL}/api/{endpoint}", params={**base_params, **params})
-    return response.json()
+    response = requests.get(f"{BASE_URL}/api/{endpoint}", params={**base_params, **params}, timeout=20)
+    return json_dict(response)
 
 def extract_text(field):
     if isinstance(field, list):
@@ -41,8 +47,10 @@ def admin_global_report(dummy: str = "") -> str:
     in_stock = sum(1 for p in products if stock_dict.get(str(p["id"]), 0) > 0)
     out_of_stock = total_products - in_stock
     total_orders = len(orders)
-    total_revenue = sum(float(o.get("total_paid", 0)) for o in orders)
-    completed_orders = sum(1 for o in orders if str(o.get("current_state")) == "5")
+    valid_orders = [o for o in orders if str(o.get("current_state")) not in NON_REVENUE_STATES]
+    total_revenue = sum(float(o.get("total_paid", 0)) for o in valid_orders)
+    completed_orders = sum(1 for o in orders if str(o.get("current_state")) in SHIPPED_STATES)
+    cancelled_orders = total_orders - len(valid_orders)
     total_customers = len(customers)
     prices = [float(p.get("price", 0)) for p in products]
     avg_price = sum(prices) / len(prices) if prices else 0
@@ -56,8 +64,9 @@ def admin_global_report(dummy: str = "") -> str:
             f"  Prix moyen: {avg_price:.2f}€\n\n"
             f"🛍️ COMMANDES:\n"
             f"  Total: {total_orders}\n"
-            f"  Livrées: {completed_orders}\n"
-            f"  Chiffre d'affaires: {total_revenue:.2f}€\n\n"
+            f"  Expédiées/livrées: {completed_orders}\n"
+            f"  Annulées/remboursées/erreur: {cancelled_orders}\n"
+            f"  Chiffre d'affaires (hors annulées): {total_revenue:.2f}€\n\n"
             f"👥 CLIENTS:\n"
             f"  Total: {total_customers}\n"
             f"{'='*40}")
@@ -72,20 +81,16 @@ def admin_revenue_report(dummy: str = "") -> str:
     if not orders:
         return "Aucune commande trouvée."
 
-    ORDER_STATES = {
-        "1": "En attente", "2": "Payé", "3": "Préparation",
-        "4": "Expédié", "5": "Livré", "6": "Annulé", "7": "Remboursé"
-    }
-
-    total = sum(float(o.get("total_paid", 0)) for o in orders)
+    total = sum(float(o.get("total_paid", 0)) for o in orders
+                if str(o.get("current_state")) not in NON_REVENUE_STATES)
     by_state = {}
     for o in orders:
-        state = ORDER_STATES.get(str(o.get("current_state", "")), "Inconnu")
+        state = state_name(o.get("current_state", ""))
         amount = float(o.get("total_paid", 0))
         by_state[state] = by_state.get(state, 0) + amount
 
     result = [f"💰 RAPPORT CHIFFRE D'AFFAIRES\n{'='*40}"]
-    result.append(f"Total général: {total:.2f}€")
+    result.append(f"Total (hors annulées, remboursées, erreurs de paiement): {total:.2f}€")
     result.append(f"\nDétail par statut:")
     for state, amount in sorted(by_state.items(), key=lambda x: x[1], reverse=True):
         result.append(f"  {state}: {amount:.2f}€")

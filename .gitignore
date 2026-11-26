@@ -36,3 +36,9 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+# Environnement uv inutilisé
+.venv/
+
+# Node modules admin
+admin_frontend/node_modules/
+admin_frontend/dist/

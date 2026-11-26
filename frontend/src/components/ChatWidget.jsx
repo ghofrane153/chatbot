@@ -29,8 +29,6 @@ export default function ChatWidget() {
       await axios.post(`${API_URL}/feedback`, {
         message_id: messageId,
         session_id: SESSION_ID,
-        question,
-        response,
         rating,
       });
       setMessages((prev) =>

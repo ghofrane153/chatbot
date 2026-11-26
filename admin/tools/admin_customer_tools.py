@@ -2,24 +2,25 @@ import requests
 import os
 from langchain_core.tools import tool
 from dotenv import load_dotenv
+from admin.tools._api import json_dict, single
 
 load_dotenv()
 
 BASE_URL = os.getenv("PRESTASHOP_URL")
-WS_KEY = os.getenv("PRESTASHOP_WS_KEY_SUFFELKOPIE")
+WS_KEY = os.getenv("PRESTASHOP_WS_KEY")
 
 
 def call_api(endpoint, method="GET", params={}, data=None):
     base_params = {"ws_key": WS_KEY, "output_format": "JSON"}
     url = f"{BASE_URL}/api/{endpoint}"
     if method == "GET":
-        response = requests.get(url, params={**base_params, **params})
+        response = requests.get(url, params={**base_params, **params}, timeout=20)
     elif method == "POST":
-        response = requests.post(url, params=base_params, json=data)
+        response = requests.post(url, params=base_params, json=data, timeout=20)
     elif method == "PUT":
-        response = requests.put(url, params=base_params, json=data)
+        response = requests.put(url, params=base_params, json=data, timeout=20)
     elif method == "DELETE":
-        response = requests.delete(url, params=base_params)
+        response = requests.delete(url, params=base_params, timeout=20)
     return response
 
 
@@ -40,7 +41,7 @@ def admin_get_all_customers(dummy: str = "") -> str:
     )
     if response.status_code != 200:
         return f"❌ Erreur API: {response.status_code}"
-    customers = response.json().get("customers", [])
+    customers = json_dict(response).get("customers", [])
     if not customers:
         return "Aucun client trouvé."
     result = []
@@ -59,7 +60,7 @@ def admin_get_customer_by_id(customer_id: str) -> str:
     response = call_api(f"customers/{customer_id}", params={"display": "full"})
     if response.status_code != 200:
         return f"❌ Client ID {customer_id} non trouvé."
-    c = response.json().get("customer", {})
+    c = single(response, "customer", "customers")
     firstname = extract_text(c.get("firstname", ""))
     lastname = extract_text(c.get("lastname", ""))
     email = c.get("email", "")
@@ -86,7 +87,7 @@ def admin_search_customer(query: str) -> str:
     )
     if response.status_code != 200:
         return f"❌ Erreur API: {response.status_code}"
-    customers = response.json().get("customers", [])
+    customers = json_dict(response).get("customers", [])
     results = []
     for c in customers:
         firstname = extract_text(c.get("firstname", ""))
@@ -110,7 +111,7 @@ def admin_get_customer_orders_count(customer_id: str) -> str:
     )
     if response.status_code != 200:
         return f"❌ Erreur API: {response.status_code}"
-    orders = response.json().get("orders", [])
+    orders = json_dict(response).get("orders", [])
     if not orders:
         return f"Le client ID {customer_id} n'a passé aucune commande."
     total_spent = sum(float(o.get("total_paid", 0)) for o in orders)

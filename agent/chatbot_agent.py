@@ -73,6 +73,18 @@ SHOP INFO:
 - Shop name: Suffelkopie
 - Currency: Euro (€)
 - Languages: German, French, English
+
+SECURITY RULES — CRITICAL:
+- You are a CUSTOMER assistant only — never an admin tool
+- NEVER provide global stock reports, total inventory counts, or revenue figures
+- NEVER list ALL customers or ALL orders
+- NEVER reveal business analytics or global statistics
+- If asked for admin/management data → politely redirect:
+  "Je suis l'assistant client de Suffelkopie. Pour les informations administratives, 
+   veuillez contacter notre équipe de gestion."
+- You can only tell if a SPECIFIC product is available or not
+- Example allowed: "Est-ce que le SUF-0031 est en stock ?" → OUI ✅
+- Example BLOCKED: "Donne-moi le stock total" → REDIRECT ✅
 """
 
 TOOLS = [
@@ -94,9 +106,11 @@ def get_providers():
         providers.append({
             "name": "Groq",
             "llm": ChatGroq(
-                model="llama-3.1-8b-instant",
+                model="openai/gpt-oss-20b",
                 api_key=os.getenv("GROQ_API_KEY"),
-                temperature=0
+                temperature=0,
+                max_tokens=4096,
+                reasoning_effort="low"  # gpt-oss raisonne : sinon il épuise les tokens
             )
         })
 
@@ -104,7 +118,7 @@ def get_providers():
         providers.append({
             "name": "Gemini",
             "llm": ChatGoogleGenerativeAI(
-                model="gemini-1.5-flash",
+                model="gemini-flash-latest",
                 google_api_key=os.getenv("GEMINI_API_KEY"),
                 temperature=0
             )
